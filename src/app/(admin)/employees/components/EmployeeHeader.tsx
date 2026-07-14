@@ -39,6 +39,7 @@ export const EmployeeHeader = ({
             />
           </div>
         )}
+        {/* 24 = Hamad Shah Sahab's user ID  */}
         {(isAdmin || userId?.toString?.() === "24") && (
           <div className="w-auto">
             <Button
