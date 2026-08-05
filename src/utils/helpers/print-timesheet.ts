@@ -119,7 +119,7 @@ export const printTimesheetReport = (
                       <td>${record.project2Hours || 0}</td>
                       <td class="text-blue">${record.project2Overtime || 0}</td>
                       <td class="font-bold">${record.project1Hours + record.project1Overtime + record.project2Hours + record.project2Overtime}</td>
-                      <td class="text-left">${record.remarks || ""}</td>
+                      <td class="text-left">${record?.description ?? record?.remarks ?? ""}</td>
                     </tr>
                   `
                     )

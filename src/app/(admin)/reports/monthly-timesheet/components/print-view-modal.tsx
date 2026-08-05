@@ -165,7 +165,7 @@ export const PrintViewModal = ({
                       <td className="border border-gray-300 p-1.5 text-center font-medium">
                         {record.date.split("-")[0]}
                       </td>
-                      <td className="border border-gray-300 p-1.5 text-left truncate max-w-[150px]">
+                      <td className="border border-gray-300 p-1.5 text-left truncate max-w-37.5">
                         {record.project1Name || "-"}
                       </td>
                       <td className="border border-gray-300 p-1.5 text-center font-medium">
@@ -174,7 +174,7 @@ export const PrintViewModal = ({
                       <td className="border border-gray-300 p-1.5 text-center text-blue-600 font-bold">
                         {record.project1Overtime || 0}
                       </td>
-                      <td className="border border-gray-300 p-1.5 text-left truncate max-w-[150px]">
+                      <td className="border border-gray-300 p-1.5 text-left truncate max-w-37.5">
                         {record.project2Name || "-"}
                       </td>
                       <td className="border border-gray-300 p-1.5 text-center font-medium">
@@ -189,8 +189,8 @@ export const PrintViewModal = ({
                           record.project2Hours +
                           record.project2Overtime}
                       </td>
-                      <td className="border border-gray-300 p-1.5 text-left italic text-gray-600 truncate max-w-[100px]">
-                        {record.remarks || ""}
+                      <td className="border border-gray-300 p-1.5 text-left italic text-gray-600 truncate max-w-25">
+                        {record?.description ?? record?.remarks ?? ""}
                       </td>
                     </tr>
                   ))}
