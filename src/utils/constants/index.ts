@@ -43,6 +43,8 @@ export const BANK_OPTIONS = [
     label: "Saudi Investment Bank (SAIB)",
     value: "Saudi Investment Bank (SAIB)",
   },
+  { label: "Arab National Bank (ARNB)", value: "Arab National Bank (ARNB)" },
+  { label: "STC Bank (STCJ)", value: "STC Bank (STCJ)" },
   { label: "Other", value: "Other" },
 ];
 
