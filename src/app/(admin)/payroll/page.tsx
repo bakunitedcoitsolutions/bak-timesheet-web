@@ -46,7 +46,7 @@ const PayrollPage = () => {
   });
 
   const payrollData = useMemo(() => {
-    return transformPayrollSummaries(payrollSummaries || []);
+    return transformPayrollSummaries(payrollSummaries || []).reverse();
   }, [payrollSummaries]);
 
   const handleView = useCallback(
@@ -160,13 +160,7 @@ const PayrollPage = () => {
         handleRepost,
         isAdminOrManager
       ),
-    [
-      handleView,
-      handleRecalculate,
-      handlePost,
-      handleRepost,
-      isAdminOrManager,
-    ]
+    [handleView, handleRecalculate, handlePost, handleRepost, isAdminOrManager]
   );
 
   const renderFiltersWithProps = useCallback(

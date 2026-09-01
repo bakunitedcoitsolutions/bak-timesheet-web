@@ -92,6 +92,8 @@ export const getPayrollTableColumns = (
       align: "center",
       alignHeader: "center",
       style: { minWidth: "150px" },
+      frozen: true,
+      alignFrozen: "left",
       body: (rowData: PayrollEntry) => (
         <Link href={`/payroll/${rowData.id}`}>
           <span className="text-sm font-semibold text-primary underline">
@@ -290,6 +292,8 @@ export const getPayrollTableColumns = (
       align: "center",
       alignHeader: "center",
       style: { minWidth: "120px" },
+      frozen: true,
+      alignFrozen: "right",
       body: (rowData: PayrollEntry) => (
         <TypeBadge
           text={rowData.status}
@@ -310,6 +314,8 @@ export const getPayrollTableColumns = (
       filterable: false,
       align: "center",
       style: { minWidth: "150px" },
+      frozen: true,
+      alignFrozen: "right",
       body: (rowData: PayrollEntry) => (
         <PayrollActions
           payroll={rowData}
