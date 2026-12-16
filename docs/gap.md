@@ -173,8 +173,8 @@ Employee status id 7 is shown with a red dot, but its name isn't in the code or 
 
 ### S2. Local development hits production · Ops / Security
 - **Was:** the active line in `connect-vps.sh` was the Production tunnel, so `npm run connect` exposed live payroll data to local dev.
-- **Done:** `connect-vps.sh` now takes `dev|prod` and defaults to **dev**. `npm run connect` → Dev. The new `npm run connect:prod` → Production, which prints a warning and aborts unless you type `PRODUCTION`.
-- **Still optional:** a visible environment banner in the app showing which DB is connected.
+- **Done:** by decision, local development uses **production only** (no dev database). `npm run connect` prints a warning and aborts unless you type `PRODUCTION`. The script stores Coolify container names (`supabase-db-rs2kv928lff8zouacnsxpttk`, `pghbgmtj7e7vfr1dxf0tg4mp`) and looks up their current IPs over SSH. This fixed the Redis `ECONNRESET` loop caused by hardcoded IPs that had moved to other containers.
+- **Remaining risk (accepted):** local work writes to live data. Mitigations to consider: a visible "PRODUCTION DATA" banner in the app when running locally, and a read-only DB user for local browsing.
 
 ---
 

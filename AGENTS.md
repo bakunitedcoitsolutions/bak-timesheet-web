@@ -34,8 +34,7 @@ npm run build        # next build (the only full type check; run it before you c
 npm run lint         # eslint
 npm run lint:fix
 npm run format       # prettier --write .
-npm run connect      # SSH tunnel to the DEV Postgres (5432) and Redis (6379) on the VPS
-npm run connect:prod # SSH tunnel to PRODUCTION (asks for typed confirmation). Agents: never run this.
+npm run connect      # SSH tunnel to the PRODUCTION Postgres (5432) and Redis (6379). Asks you to type PRODUCTION. Agents: never run this.
 
 npm run db:generate  # prisma generate (also runs on postinstall)
 npm run db:migrate   # prisma migrate dev
@@ -48,7 +47,7 @@ There is **no automated test suite**. Verify a change with `npm run build`, `npm
 
 ## ⚠️ Hard rules: production safety
 
-1. **Tunnels:** `npm run connect` tunnels to the **Dev** database and Redis. `npm run connect:prod` tunnels to **production** and requires typing `PRODUCTION`. Never run `connect:prod` yourself. If the user has a production tunnel open, assume local DB access hits live payroll data.
+1. **There is only a production database.** `npm run connect` tunnels to the **production** Postgres and Redis (Coolify containers `supabase-db-rs2kv928lff8zouacnsxpttk` and `pghbgmtj7e7vfr1dxf0tg4mp`; their IPs are looked up at connect time) and requires typing `PRODUCTION`. Never run it yourself. Whenever the user's local app is connected, every local DB read and write hits **live payroll data**.
 2. **Never run** `db:push`, `db:migrate`, `db:seed`, `prisma migrate reset`, raw SQL writes or bulk scripts without the user's explicit, in-the-moment approval and a confirmation of which database is connected.
 3. **Debug and maintenance endpoints are development-only.** Any route under `src/app/api/debug/` must begin with `if (process.env.NODE_ENV === "production") return new Response("Not Found", { status: 404 });` and must also require an Admin session. `/api/*` is not covered by `proxy.ts`, so a route without these checks is public.
 4. **Schema changes** go through a new Prisma migration in `prisma/migrations/` (`npm run db:migrate -- --name <snake_case_description>`). Never edit an applied migration.
@@ -186,3 +185,21 @@ Summarized here; full detail is in [ARCHITECTURE.md § Payroll engine](ARCHITECT
 - Keep changes focused. Match the patterns above instead of introducing new libraries or abstractions.
 - When you touch money math, list the formulas you changed and give an example calculation in your summary.
 - Update this file or ARCHITECTURE.md when you change a convention, a role, a status id or a business rule.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
