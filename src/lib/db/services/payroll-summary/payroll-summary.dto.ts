@@ -83,6 +83,8 @@ export interface PayrollDetailWithRelations {
   overTime: number;
   tripAllowance: number;
   overtimeAllowance: number;
+  createdAt?: Date | string | null;
+  updatedAt?: Date | string | null;
 
   employee: {
     id: number;

@@ -33,6 +33,12 @@ import {
   downloadSampleTemplate,
 } from "@/lib/db/services/timesheet/bulk-upload-utils";
 import { validateProjectId } from "@/utils/helpers/main-utils";
+import {
+  TIMESHEET_WARN_HOURS,
+  getTimesheetRowError,
+  getTimesheetTotalHours,
+} from "@/lib/db/services/timesheet/timesheet.schemas";
+import { showConfirmDialog } from "@/components/common/confirm-dialog";
 
 // Sub-components and Helpers
 import { getTodayDateString, isLocked as checkIsLocked } from "./helpers";
@@ -43,6 +49,66 @@ import { TimesheetDialogs } from "./components/TimesheetDialogs";
 
 /** Stable empty array so useMemo/useEffect deps don't change every render when no data */
 const EMPTY_ROWS: TimesheetPageRow[] = [];
+
+const toSaveEntry = (row: TimesheetPageRow): SaveTimesheetEntryItem => ({
+  employeeId: row.employeeId,
+  timesheetId: row.timesheetId,
+  project1Id: validateProjectId(row.project1Id),
+  project1Hours: row.project1Hours,
+  project1Overtime: row.project1Overtime,
+  project2Id: validateProjectId(row.project2Id),
+  project2Hours: row.project2Hours,
+  project2Overtime: row.project2Overtime,
+  totalHours: row.totalHours,
+  description: row.description,
+});
+
+/**
+ * Checks rows before saving. Shows an error and returns false when a row breaks a
+ * hard rule; asks for confirmation when a row has more than 24 hours.
+ */
+const confirmRowsBeforeSave = async (
+  rows: TimesheetPageRow[],
+  selectedDate: string
+): Promise<boolean> => {
+  const date = new Date(selectedDate); // "YYYY-MM-DD" → UTC midnight
+  for (const row of rows) {
+    const error = getTimesheetRowError(
+      toSaveEntry(row),
+      date,
+      row.hoursPerDay
+    );
+    if (error) {
+      toastService.showError(
+        "Cannot save",
+        `${row.nameEn} (${row.employeeCode}): ${error}`
+      );
+      return false;
+    }
+  }
+
+  const overDaily = rows.filter(
+    (row) => getTimesheetTotalHours(row) > TIMESHEET_WARN_HOURS
+  );
+  if (overDaily.length === 0) return true;
+
+  const message =
+    overDaily.length === 1
+      ? `${overDaily[0].nameEn} (${overDaily[0].employeeCode}) has ${getTimesheetTotalHours(overDaily[0])} hours on this date. Is this a monthly total or accumulated overtime?`
+      : `${overDaily.length} employees have more than ${TIMESHEET_WARN_HOURS} hours on this date (monthly totals or accumulated overtime). Save anyway?`;
+
+  return new Promise<boolean>((resolve) => {
+    showConfirmDialog({
+      title: `More than ${TIMESHEET_WARN_HOURS} hours`,
+      message,
+      icon: "pi pi-exclamation-triangle",
+      acceptLabel: "Yes, save",
+      rejectLabel: "Go back",
+      onAccept: () => resolve(true),
+      onReject: () => resolve(false),
+    });
+  });
+};
 
 const TimesheetPage = () => {
   const [selectedDate, setSelectedDate] =
@@ -61,6 +127,18 @@ const TimesheetPage = () => {
   const [showReportDialog, setShowReportDialog] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string>("");
   const tableRef = useRef<TableRef>(null);
+
+  // Rows edited since they were last loaded or saved (only these are sent by "Save All")
+  const dirtyIdsRef = useRef<Set<number>>(new Set());
+  // Rows with a save in progress (blocks double-clicks and repeated Enter)
+  const savingIdsRef = useRef<Set<number>>(new Set());
+  const [savingIds, setSavingIds] = useState<Set<number>>(new Set());
+  const setRowSaving = useCallback((ids: number[], saving: boolean) => {
+    ids.forEach((id) =>
+      saving ? savingIdsRef.current.add(id) : savingIdsRef.current.delete(id)
+    );
+    setSavingIds(new Set(savingIdsRef.current));
+  }, []);
 
   const { can, role } = useAccess();
   const hasFull = can("timesheet", "full");
@@ -156,13 +234,46 @@ const TimesheetPage = () => {
 
   const mergedTableData = useMemo(() => rows, [rows]);
 
-  // Keep table data in sync with merged data; allow local edits via updateTimesheetEntry
+  // A different date/filter/page shows different rows: forget unsaved-edit markers
   useEffect(() => {
-    setTimesheetData(mergedTableData);
+    dirtyIdsRef.current.clear();
+  }, [timesheetQueryInput]);
+
+  // Keep table data in sync with server data, but keep rows the user is still editing
+  useEffect(() => {
+    setTimesheetData((prev) => {
+      if (dirtyIdsRef.current.size === 0) return mergedTableData;
+      const prevById = new Map(prev.map((r) => [r.id, r]));
+      return mergedTableData.map((row: TimesheetPageRow) => {
+        const local = prevById.get(row.id);
+        return local && dirtyIdsRef.current.has(row.id)
+          ? { ...local, timesheetId: row.timesheetId ?? local.timesheetId }
+          : row;
+      });
+    });
   }, [mergedTableData]);
+
+  // Store the row ids returned by a save and clear their unsaved markers
+  const applySavedEntries = useCallback(
+    (saved: { employeeId: number; timesheetId: number }[]) => {
+      const idByEmployee = new Map(
+        saved.map((e) => [e.employeeId, e.timesheetId])
+      );
+      saved.forEach((e) => dirtyIdsRef.current.delete(e.employeeId));
+      setTimesheetData((prev) =>
+        prev.map((row) =>
+          idByEmployee.has(row.employeeId)
+            ? { ...row, timesheetId: idByEmployee.get(row.employeeId)! }
+            : row
+        )
+      );
+    },
+    []
+  );
 
   const updateTimesheetEntry = useCallback(
     (id: number, field: keyof TimesheetPageRow, value: any) => {
+      dirtyIdsRef.current.add(id);
       setTimesheetData((prev) =>
         prev.map((entry) => {
           if (entry.id === id) {
@@ -191,24 +302,18 @@ const TimesheetPage = () => {
 
   const saveSingleRow = useCallback(
     async (rowData: TimesheetPageRow) => {
-      try {
-        const entry: SaveTimesheetEntryItem = {
-          employeeId: rowData.employeeId,
-          timesheetId: rowData.timesheetId,
-          project1Id: validateProjectId(rowData.project1Id),
-          project1Hours: rowData.project1Hours,
-          project1Overtime: rowData.project1Overtime,
-          project2Id: validateProjectId(rowData.project2Id),
-          project2Hours: rowData.project2Hours,
-          project2Overtime: rowData.project2Overtime,
-          totalHours: rowData.totalHours,
-          description: rowData.description,
-        };
+      // Ignore a second click / Enter while this row (or Save All) is saving
+      if (savingIdsRef.current.has(rowData.id) || isLoading) return;
+      if (!(await confirmRowsBeforeSave([rowData], selectedDate))) return;
+      if (savingIdsRef.current.has(rowData.id)) return;
 
-        await saveTimesheetEntries({
+      setRowSaving([rowData.id], true);
+      try {
+        const result = await saveTimesheetEntries({
           date: new Date(selectedDate),
-          entries: [entry],
+          entries: [toSaveEntry(rowData)],
         });
+        applySavedEntries(result.entries);
 
         toastService.showSuccess(
           "Saved",
@@ -221,9 +326,17 @@ const TimesheetPage = () => {
           "Error",
           `Failed to save row for ${rowData.nameEn} (${rowData.employeeCode}): ${message}`
         );
+      } finally {
+        setRowSaving([rowData.id], false);
       }
     },
-    [saveTimesheetEntries, selectedDate]
+    [
+      saveTimesheetEntries,
+      selectedDate,
+      isLoading,
+      setRowSaving,
+      applySavedEntries,
+    ]
   );
 
   const isLocked = useCallback(
@@ -497,7 +610,7 @@ const TimesheetPage = () => {
             }
             className="w-full h-10!"
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !e.repeat) {
                 saveSingleRow(rowData);
               }
             }}
@@ -520,7 +633,13 @@ const TimesheetPage = () => {
               icon="pi pi-save text-lg!"
               tooltipOptions={{ position: "top" }}
               onClick={() => saveSingleRow(rowData)}
-              disabled={isLocked(rowData) || isLoadingTimesheet}
+              loading={savingIds.has(rowData.id)}
+              disabled={
+                isLocked(rowData) ||
+                isLoadingTimesheet ||
+                isLoading ||
+                savingIds.has(rowData.id)
+              }
             />
           </div>
         ),
@@ -529,6 +648,8 @@ const TimesheetPage = () => {
     [
       projectOptions,
       isLoadingTimesheet,
+      isLoading,
+      savingIds,
       isLocked,
       saveSingleRow,
       updateTimesheetEntry,
@@ -536,31 +657,32 @@ const TimesheetPage = () => {
   );
 
   const updateTimesheetEntries = async () => {
+    if (isLoading) return;
+    // Only rows edited since they were loaded, and not currently saving on their own
+    const changedRows = timesheetData.filter(
+      (row) =>
+        dirtyIdsRef.current.has(row.id) && !savingIdsRef.current.has(row.id)
+    );
+    if (changedRows.length === 0) {
+      toastService.showInfo("Nothing to save", "No rows have been changed.");
+      return;
+    }
+    if (!(await confirmRowsBeforeSave(changedRows, selectedDate))) return;
+
     setIsLoading(true);
-    const entries: SaveTimesheetEntryItem[] = timesheetData.map((row) => ({
-      employeeId: row.employeeId,
-      timesheetId: row.timesheetId,
-      project1Id: validateProjectId(row.project1Id),
-      project1Hours: row.project1Hours,
-      project1Overtime: row.project1Overtime,
-      project2Id: validateProjectId(row.project2Id),
-      project2Hours: row.project2Hours,
-      project2Overtime: row.project2Overtime,
-      totalHours: row.totalHours,
-      description: row.description,
-    }));
     try {
       const result = await saveTimesheetEntries({
         date: new Date(selectedDate),
-        entries,
+        entries: changedRows.map(toSaveEntry),
       });
+      applySavedEntries(result.entries);
       toastService.showSuccess(
         "Done",
         `${result.saved} timesheet entr${result.saved === 1 ? "y" : "ies"} saved successfully`
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to save";
-      toastService.showError("Error", message);
+      toastService.showError("Error", `Nothing was saved. ${message}`);
     } finally {
       setIsLoading(false);
     }

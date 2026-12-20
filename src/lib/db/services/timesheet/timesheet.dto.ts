@@ -24,6 +24,8 @@ export interface TimesheetPageRow {
   employeeCode: number;
   nameEn: string;
   designationNameEn: string;
+  /** Designation hours per day, used for the max-hours rule */
+  hoursPerDay: number | null;
   isFixed: boolean;
   isLocked: boolean;
   project1Id: number | null;
@@ -67,6 +69,8 @@ export interface SaveTimesheetEntriesParams {
 
 export interface SaveTimesheetEntriesResponse {
   saved: number;
+  /** The row each employee's entry was written to (created or updated) */
+  entries: { employeeId: number; timesheetId: number }[];
 }
 
 // ---------------------------------------------------------------------------

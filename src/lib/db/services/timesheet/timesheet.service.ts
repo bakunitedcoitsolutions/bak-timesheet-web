@@ -2,12 +2,18 @@ import dayjs from "@/lib/dayjs";
 import { refreshPayrollForEmployeesIfActive } from "../payroll-summary/payroll-actions.service";
 import { prisma } from "@/lib/db/prisma";
 import { getServerAccessContext, getCurrentUser } from "@/lib/auth/helpers";
+import type { Prisma } from "../../../../../prisma/generated/prisma/client";
+import {
+  getTimesheetRowError,
+  getTimesheetTotalHours,
+} from "./timesheet.schemas";
 import type {
   GetTimesheetPageDataParams,
   GetTimesheetPageDataResponse,
   TimesheetPageRow,
   SaveTimesheetEntriesParams,
   SaveTimesheetEntriesResponse,
+  SaveTimesheetEntryItem,
   BulkUploadTimesheetData,
   BulkUploadTimesheetResult,
   GetMonthlyTimesheetReportParams,
@@ -169,7 +175,7 @@ export const getTimesheetPageData = async (
       isFixed: true,
       designationId: true,
       designation: {
-        select: { nameEn: true },
+        select: { nameEn: true, hoursPerDay: true },
       },
     },
   });
@@ -181,6 +187,9 @@ export const getTimesheetPageData = async (
       date: { gte: startOfDay, lte: endOfDay },
       employeeId: { in: employeeIds },
     },
+    // Ascending so the Map below keeps the newest row if an old duplicate exists
+    // (the same row saveTimesheetEntries updates).
+    orderBy: { id: "asc" },
     select: {
       id: true,
       employeeId: true,
@@ -213,6 +222,7 @@ export const getTimesheetPageData = async (
       employeeCode: emp.employeeCode,
       nameEn: emp.nameEn,
       designationNameEn: emp.designation?.nameEn ?? "",
+      hoursPerDay: emp.designation?.hoursPerDay ?? null,
       isFixed: emp.isFixed,
       isLocked: false,
       // isLocked: ts?.isLocked ?? false,
@@ -238,27 +248,120 @@ export const getTimesheetPageData = async (
   };
 };
 
-/** Max entries per transaction to avoid long-running transactions and timeouts */
-const SAVE_BATCH_SIZE = 50;
+const DUPLICATE_DAY_MESSAGE =
+  "Attendance already exists for this employee on this date. Refresh the page and try again.";
+
+/** True when the database rejected a second row for the same employee and date. */
+function isDuplicateDayError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: string }).code === "P2002"
+  );
+}
+
+/** Days since 1970-01-01 for a UTC-midnight date; second key of the advisory lock. */
+function dayNumber(dateNormalized: Date): number {
+  return Math.floor(dateNormalized.getTime() / 86_400_000);
+}
 
 /**
- * Save multiple timesheet entries (create or update by timesheetId).
- * Processes entries in batches, each batch in its own transaction.
+ * Serialize writes for the same (employee, date) across concurrent requests.
+ * The lock is held until the surrounding transaction ends, so a double-click,
+ * a retry, two tabs or an upload running at the same time cannot both see
+ * "no row yet" and both insert one.
+ */
+async function lockEmployeeDates(
+  tx: Prisma.TransactionClient,
+  employeeIds: number[],
+  dateNormalized: Date
+) {
+  const day = dayNumber(dateNormalized);
+  // Always lock in ascending employee order to avoid deadlocks between batches.
+  const sorted = [...new Set(employeeIds)].sort((a, b) => a - b);
+  for (const employeeId of sorted) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${employeeId}::int, ${day}::int)`;
+  }
+}
+
+/**
+ * Save timesheet entries for one date.
+ * Each entry is matched to the existing row by (employeeId, date), never by the
+ * timesheetId sent from the page, so stale page data cannot create a duplicate.
+ * All entries are saved in one transaction: either every row is saved or none is.
  */
 export const saveTimesheetEntries = async (
   params: SaveTimesheetEntriesParams
 ): Promise<SaveTimesheetEntriesResponse> => {
   const { date, entries } = params;
+  if (entries.length === 0) return { saved: 0, entries: [] };
+
   const dateNormalized = startOfDayUTC(date);
+  const { startOfDay, endOfDay } = getDayRange(dateNormalized);
   const user = await getCurrentUser();
   const userId = user?.id;
 
-  let saved = 0;
-  for (let i = 0; i < entries.length; i += SAVE_BATCH_SIZE) {
-    const batch = entries.slice(i, i + SAVE_BATCH_SIZE);
-    await prisma.$transaction(
+  // One entry per employee (the last one wins if the page sent the same employee twice)
+  const entryByEmployee = new Map<number, SaveTimesheetEntryItem>();
+  for (const entry of entries) entryByEmployee.set(entry.employeeId, entry);
+  const uniqueEntries = Array.from(entryByEmployee.values());
+  const employeeIds = uniqueEntries.map((e) => e.employeeId);
+
+  // Validate hours against each employee's designation
+  const employees = await prisma.employee.findMany({
+    where: { id: { in: employeeIds } },
+    select: {
+      id: true,
+      employeeCode: true,
+      designation: { select: { hoursPerDay: true } },
+    },
+  });
+  const employeeById = new Map(employees.map((e) => [e.id, e]));
+  const errors: string[] = [];
+  for (const entry of uniqueEntries) {
+    const emp = employeeById.get(entry.employeeId);
+    if (!emp) {
+      errors.push(`Employee ID ${entry.employeeId} not found`);
+      continue;
+    }
+    const error = getTimesheetRowError(
+      entry,
+      dateNormalized,
+      emp.designation?.hoursPerDay
+    );
+    if (error) errors.push(`Employee ${emp.employeeCode}: ${error}`);
+  }
+  if (errors.length > 0) {
+    const more = errors.length > 3 ? ` (and ${errors.length - 3} more)` : "";
+    throw new Error(`${errors.slice(0, 3).join("; ")}${more}`);
+  }
+
+  const savedEntries = await prisma
+    .$transaction(
       async (tx) => {
-        for (const entry of batch) {
+        await lockEmployeeDates(tx, employeeIds, dateNormalized);
+
+        // Read existing rows only after the locks are held.
+        // Ascending by id so the Map keeps the newest row if an old duplicate exists.
+        const existingRows = await tx.timesheet.findMany({
+          where: {
+            employeeId: { in: employeeIds },
+            date: { gte: startOfDay, lte: endOfDay },
+          },
+          orderBy: { id: "asc" },
+          select: { id: true, employeeId: true },
+        });
+        const existingByEmployee = new Map(
+          existingRows.map((r) => [r.employeeId, r.id])
+        );
+
+        const result: { employeeId: number; timesheetId: number }[] = [];
+        for (const entry of uniqueEntries) {
+          const hasHours =
+            entry.project1Hours != null ||
+            entry.project1Overtime != null ||
+            entry.project2Hours != null ||
+            entry.project2Overtime != null;
           const data = {
             isLocked: true,
             isManual: true,
@@ -268,41 +371,54 @@ export const saveTimesheetEntries = async (
             project2Id: entry.project2Id,
             project2Hours: entry.project2Hours,
             project2Overtime: entry.project2Overtime,
-            totalHours: entry.totalHours,
+            // Calculated here; the page's totalHours is not trusted
+            totalHours: hasHours ? getTimesheetTotalHours(entry) : null,
             description: entry.description,
           };
 
-          if (entry.timesheetId != null && entry.timesheetId > 0) {
+          const existingId = existingByEmployee.get(entry.employeeId);
+          if (existingId != null) {
             await tx.timesheet.update({
-              where: { id: entry.timesheetId },
+              where: { id: existingId },
               data: { ...data, ...(userId && { updatedBy: userId }) },
             });
+            result.push({
+              employeeId: entry.employeeId,
+              timesheetId: existingId,
+            });
           } else {
-            await tx.timesheet.create({
+            const created = await tx.timesheet.create({
               data: {
                 employeeId: entry.employeeId,
                 date: dateNormalized,
                 ...data,
                 ...(userId && { createdBy: userId }),
               },
+              select: { id: true },
+            });
+            result.push({
+              employeeId: entry.employeeId,
+              timesheetId: created.id,
             });
           }
-          saved += 1;
         }
+        return result;
       },
       {
-        timeout: 20000, // Increase timeout to 20s to handle slower batches
+        maxWait: 10000, // wait up to 10s for a connection
+        timeout: 60000, // the whole save may take up to 60s
       }
-    );
-  }
+    )
+    .catch((error: unknown) => {
+      // Safety net: the unique index on (employeeId, date) rejected a duplicate
+      if (isDuplicateDayError(error)) throw new Error(DUPLICATE_DAY_MESSAGE);
+      throw error;
+    });
 
-  // Trigger payroll refresh for each unique employee in the saved entries
-  const uniqueEmployeeIds = Array.from(
-    new Set(entries.map((e) => e.employeeId))
-  );
-  await refreshPayrollForEmployeesIfActive(uniqueEmployeeIds, dateNormalized);
+  // Trigger payroll refresh for the saved employees
+  await refreshPayrollForEmployeesIfActive(employeeIds, dateNormalized);
 
-  return { saved };
+  return { saved: savedEntries.length, entries: savedEntries };
 };
 
 /**
@@ -367,6 +483,7 @@ export const bulkUploadTimesheets = async (
         statusId: true,
         branchId: true,
         status: { select: { nameEn: true } },
+        designation: { select: { hoursPerDay: true } },
       },
     })
   );
@@ -518,6 +635,15 @@ export const bulkUploadTimesheets = async (
         }
       }
 
+      // Same hours rules as the timesheet page (project 2 required, max hours)
+      if (!projectValidationError) {
+        projectValidationError = getTimesheetRowError(
+          row,
+          dateNormalized,
+          employee.designation?.hoursPerDay
+        );
+      }
+
       if (projectValidationError) {
         console.warn(`Service: Row ${rowNumber}: ${projectValidationError}`);
         result.failed++;
@@ -536,57 +662,80 @@ export const bulkUploadTimesheets = async (
         continue;
       }
 
-      const existing = await withRetry(() =>
-        prisma.timesheet.findFirst({
-          where: {
-            employeeId: employee.id,
-            date: {
-              gte: dateNormalized,
-              lt: dayjs.utc(dateNormalized).add(1, "day").toDate(),
+      // Check and write inside one transaction holding the (employee, date) lock,
+      // so a manual save or another upload cannot insert the same day in between.
+      const payload = buildTimesheetPayload(row);
+      const outcome = await withRetry(() =>
+        prisma.$transaction(async (tx) => {
+          await lockEmployeeDates(tx, [employee.id], dateNormalized);
+
+          // Newest row first, matching what the timesheet page shows
+          const existing = await tx.timesheet.findFirst({
+            where: {
+              employeeId: employee.id,
+              date: {
+                gte: dateNormalized,
+                lt: dayjs.utc(dateNormalized).add(1, "day").toDate(),
+              },
             },
-          },
-          select: {
-            id: true,
-            project1Hours: true,
-            project1Overtime: true,
-            project2Hours: true,
-            project2Overtime: true,
-          },
+            orderBy: { id: "desc" },
+            select: {
+              id: true,
+              project1Hours: true,
+              project1Overtime: true,
+              project2Hours: true,
+              project2Overtime: true,
+            },
+          });
+
+          if (existing) {
+            const hasHours =
+              (existing.project1Hours ?? 0) > 0 ||
+              (existing.project1Overtime ?? 0) > 0 ||
+              (existing.project2Hours ?? 0) > 0 ||
+              (existing.project2Overtime ?? 0) > 0;
+            if (hasHours) {
+              return { kind: "skipped" as const, id: existing.id };
+            }
+            // Existing record has no hours: overwrite it
+            await tx.timesheet.update({
+              where: { id: existing.id },
+              data: { ...payload, ...(userId && { updatedBy: userId }) },
+            });
+            return { kind: "updated" as const, id: existing.id };
+          }
+
+          const created = await tx.timesheet.create({
+            data: {
+              employeeId: employee.id,
+              date: dateNormalized,
+              ...payload,
+              ...(userId && { createdBy: userId }),
+            },
+            select: { id: true },
+          });
+          return { kind: "created" as const, id: created.id };
         })
       );
 
-      if (existing) {
-        const hasHours =
-          (existing.project1Hours ?? 0) > 0 ||
-          (existing.project1Overtime ?? 0) > 0 ||
-          (existing.project2Hours ?? 0) > 0 ||
-          (existing.project2Overtime ?? 0) > 0;
-
-        if (hasHours) {
-          console.log(
-            `Service: Row ${rowNumber}: Skipped - Timesheet already exists with hours (ID: ${existing.id})`
-          );
-          result.skipped++;
-          result.details.push({
-            row: rowNumber,
-            employeeCode: row.employeeCode,
-            date: dateNormalized,
-            status: "skipped",
-            message: "Timesheet already exists with hours",
-          });
-          continue;
-        }
-
-        // Existing record has no hours — overwrite it
-        const payload = buildTimesheetPayload(row);
-        await withRetry(() =>
-          prisma.timesheet.update({
-            where: { id: existing.id },
-            data: { ...payload, ...(userId && { updatedBy: userId }) },
-          })
-        );
+      if (outcome.kind === "skipped") {
         console.log(
-          `Service: Row ${rowNumber}: Updated existing empty timesheet (ID: ${existing.id}).`
+          `Service: Row ${rowNumber}: Skipped - Timesheet already exists with hours (ID: ${outcome.id})`
+        );
+        result.skipped++;
+        result.details.push({
+          row: rowNumber,
+          employeeCode: row.employeeCode,
+          date: dateNormalized,
+          status: "skipped",
+          message: "Timesheet already exists with hours",
+        });
+        continue;
+      }
+
+      if (outcome.kind === "updated") {
+        console.log(
+          `Service: Row ${rowNumber}: Updated existing empty timesheet (ID: ${outcome.id}).`
         );
         result.success++;
         result.details.push({
@@ -598,19 +747,6 @@ export const bulkUploadTimesheets = async (
         });
         continue;
       }
-
-      const payload = buildTimesheetPayload(row);
-
-      await withRetry(() =>
-        prisma.timesheet.create({
-          data: {
-            employeeId: employee.id,
-            date: dateNormalized,
-            ...payload,
-            ...(userId && { createdBy: userId }),
-          },
-        })
-      );
 
       console.log(`Service: Row ${rowNumber}: Successfully created timesheet.`);
 
@@ -625,7 +761,9 @@ export const bulkUploadTimesheets = async (
     } catch (error: any) {
       console.error(`Service: Row ${rowNumber}: Failed`, error);
       result.failed++;
-      const msg = error?.message ?? "Unknown error";
+      const msg = isDuplicateDayError(error)
+        ? DUPLICATE_DAY_MESSAGE
+        : (error?.message ?? "Unknown error");
       result.details.push({
         row: rowNumber,
         employeeCode: row.employeeCode,

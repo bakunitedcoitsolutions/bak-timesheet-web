@@ -15,6 +15,7 @@ Known gaps in BAK Timesheet: security holes, logic bugs, unfinished features, da
 | S3 | User-management server actions have no admin check | Security | 🔴 High |
 | P1 | Payroll run/repost not wrapped in a transaction | Payroll | 🔴 High |
 | D2 | Deleting a project or employee cascades to timesheets and payroll | Data integrity | 🔴 High |
+| D6 | Duplicate timesheet rows for the same employee and date (fixed from Nov 2026; old posted months open) | Data integrity | 🔴 High |
 | S4 | Employee bulk update has no server-side permission or branch check | Security | 🟠 Medium |
 | S5 | Admin access for user id 24 hardcoded in the UI only | Security | 🟠 Medium |
 | S6 | `hasPermission()` helper is broken | Security | 🟠 Medium |
@@ -62,6 +63,13 @@ Known gaps in BAK Timesheet: security holes, logic bugs, unfinished features, da
 - **Fix:** switch to `Restrict` (or soft delete) and block deletes with a clear message, as Branch and Designation already do.
 
 ---
+
+### D6. Duplicate timesheet rows for the same employee and date · Data integrity
+- **Was:** `Timesheet` has no unique constraint on `(employeeId, date)`, and the grid save created a new row whenever the page sent no `timesheetId`. Double-clicking the row Save icon, pressing Enter twice in Remarks, saving again before the table reloaded, or a partly failed Save All all inserted a second row. Payroll, salary slip, site-wise and leave eligibility add up every row, so the day's hours were counted twice, while the grid showed only one of the rows.
+- **Found (20 Dec 2026):** 241 extra rows. 215 came from the February 2026 data import (`createdBy` null), 26 from the grid. November 2026 (Revision) was cleaned and re-run. 233 extra rows remain in **Posted** months (2022 – October 2026), waiting for a client decision. A backup of every duplicate group is in the table `Timesheet_dup_backup_20261220`.
+- **Done (code):** saves find the row by (employeeId, date) under a Postgres advisory lock, Save All is one transaction and sends only edited rows, the row Save button is disabled while saving, and hours rules are enforced. See [modules/timesheet.md](modules/timesheet.md).
+- **Done (database, 20 Dec 2026):** partial unique index `Timesheet_employeeId_date_key_from_2026_11` on `(employeeId, date)` for dates from 2026-11-01, created in production and recorded in migration `20261220120000_timesheet_unique_employee_date_from_2026_11` (`IF NOT EXISTS`, so it's a no-op there).
+- **Still open:** dates before November 2026 aren't covered. Once the client decides about the 233 posted-month duplicates, archive them and replace the partial index with `@@unique([employeeId, date])`.
 
 ## 🟠 Medium
 

@@ -2,6 +2,11 @@
 import { formatNum, isTruckHouseSection } from "@/utils/helpers";
 import { PayrollDetailEntry } from "@/lib/db/services/payroll-summary/mappers";
 import { classNames } from "primereact/utils";
+import dayjs from "@/lib/dayjs";
+
+/** Riyadh time, e.g. "20-Dec-2026 02:15 PM" */
+const formatSlipDateTime = (iso?: string | null) =>
+  iso ? dayjs(iso).tz().format("DD-MMM-YYYY hh:mm A") : null;
 
 interface SalarySlipProps {
   entry: PayrollDetailEntry;
@@ -13,6 +18,7 @@ export const SalarySlip = ({
   monthYear = "December 2025",
 }: SalarySlipProps) => {
   const isForTruckHouse = isTruckHouseSection(entry?.payrollSectionId);
+  const generatedOn = formatSlipDateTime(entry.createdAt);
   return (
     <div
       className="w-full bg-white border border-gray-300 p-3 mb-0 text-[10px] relative mx-auto"
@@ -21,14 +27,21 @@ export const SalarySlip = ({
       {/* Header Section */}
       <div className="flex justify-between items-start mb-2">
         <div className="w-full">
-          <h1
-            className={classNames(
-              "text-xl font-bold mb-2",
-              isForTruckHouse ? "text-albarq-primary" : "text-primary"
+          <div className="flex items-start justify-between w-full max-w-[78%]">
+            <h1
+              className={classNames(
+                "text-xl font-bold mb-2",
+                isForTruckHouse ? "text-albarq-primary" : "text-primary"
+              )}
+            >
+              Salary Slip
+            </h1>
+            {generatedOn && (
+              <span className="self-end mb-2 text-[9px] text-gray-400">
+                Generated on {generatedOn}
+              </span>
             )}
-          >
-            Salary Slip
-          </h1>
+          </div>
 
           {/* Employee Info Grid */}
           <div className="grid grid-cols-[auto_1fr_auto_100px] gap-x-2 gap-y-1 items-center w-full max-w-[78%]">

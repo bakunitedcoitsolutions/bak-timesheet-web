@@ -34,7 +34,8 @@ export const useGetTimesheetPageData = (input: GetTimesheetPageDataInput) =>
 export const useSaveTimesheetEntries = () =>
   useMutation(saveTimesheetEntriesAction, {
     mutationKey: ["save-timesheet-entries"],
-    onSuccess: () => {
+    // Reload after failures too, so the page never keeps stale data
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["timesheet-page"] });
     },
   });

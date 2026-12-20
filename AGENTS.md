@@ -174,6 +174,8 @@ Summarized here; full detail is in [ARCHITECTURE.md § Payroll engine](ARCHITECT
 
 ## Known quirks (don't "fix" these without asking)
 
+- **Partial unique index on `Timesheet`:** `Timesheet_employeeId_date_key_from_2026_11` (unique `employeeId, date` WHERE `date >= 2026-11-01`, migration `20261220120000_…`). Prisma 7 can't express it in `schema.prisma`, so `prisma migrate dev` may generate a `DROP INDEX` for it: **delete that line** from the generated migration. It will be replaced by `@@unique([employeeId, date])` once the old posted-month duplicates are resolved (docs/gap.md D6).
+
 - `payroll-actions.service.ts` logs heavily with `console.log` on purpose, and includes a debug block for employee code 20007.
 - `README.md` mentions Upstash and `.env.example`. The real cache is ioredis and the template is `env.example`.
 - An old plan (May 2026) to remove Prisma was never carried out. Prisma is the ORM.
