@@ -1,6 +1,6 @@
 # Architecture
 
-How BAK Timesheet is put together. Working rules for agents are in [AGENTS.md](AGENTS.md).
+How BAK Timesheet is put together. Working rules for agents are in [AGENTS.md](../AGENTS.md).
 
 ## 1. System overview
 
@@ -22,7 +22,7 @@ How BAK Timesheet is put together. Working rules for agents are in [AGENTS.md](A
 ```
 
 - **No REST/API layer** for app data. The only route handlers are NextAuth (`api/auth/[...nextauth]`) and a debug endpoint. All reads and writes go through Server Actions.
-- **Hosting:** a single Next.js server built with Nixpacks, on a VPS that also runs self-hosted Supabase (Postgres) and Redis in Docker. For local development, `connect-vps.sh` opens SSH tunnels to the **production** Postgres and Redis containers (`npm run connect`, which requires typing `PRODUCTION`). A separate DEV database (`dev-supabase-bak-timesheet`) runs on the same VPS; `npm run db:sync-dev` (`sync-dev-db.sh`) replaces its app data (the `public` schema) with a copy of production. Supabase Storage files are not copied. Locally, `npm run connect:dev` tunnels to DEV on ports 5433/6380 and `npm run env:dev` / `env:prod` switch `.env` between `.env.dev` and `.env.prod`. The script stores the Coolify container names and looks up their current IPs over SSH each time, because Docker IPs change when containers restart. Backups use `pg_dump` (`backup.sh`), and `restore.sh` describes the restore steps.
+- **Hosting:** a single Next.js server built with Nixpacks, on a VPS that also runs self-hosted Supabase (Postgres) and Redis in Docker. For local development, `scripts/connect-vps.sh` opens SSH tunnels to the **production** Postgres and Redis containers (`npm run connect`, which requires typing `SA`). A separate DEV database (`dev-supabase-bak-timesheet`) runs on the same VPS; `npm run db:sync-dev` (`scripts/sync-dev-db.sh`) replaces its app data (the `public` schema) with a copy of production. Supabase Storage files are not copied. Locally, `npm run connect:dev` tunnels to DEV on ports 5433/6380 and `npm run env:dev` / `env:prod` switch `.env` between `.env.dev` and `.env.prod`. The script stores the Coolify container names and looks up their current IPs over SSH each time, because Docker IPs change when containers restart. Backups use `pg_dump` (`scripts/backup.sh`), and `scripts/restore.sh` describes the restore steps.
 - **Supabase** provides Postgres (accessed through Prisma) and **Storage**. Employee files (profile photos, ID card, passport, contract and bank card documents) are uploaded from the browser with the `supabase` JS client (`lib/db/supabase.ts`, `utils/helpers/file-upload-utils.ts`, `hooks/useFileUpload.ts`) to the bucket `employees` (avatars in the `avatars` folder). The DB stores only the storage path. Files are shown through signed URLs.
 
 ## 2. Request lifecycle
@@ -110,7 +110,7 @@ Employee fields are grouped by the 5-step form (`components/custom/employee/step
 | `/setup/*` | Master data: branches, cities, countries, GOSI cities, designations, employee statuses, payment methods, payroll sections, allowance-not-available, user roles | one service each |
 | `/reports/*` | `site-wise`, `payroll`, `salary-slips`, `daily-timesheet`, `monthly-timesheet`, `master-payroll`, `employee-cards`, `employees`, `employee-leave-statement` | `site-wise`, `payroll-summary`, `timesheet`, `employee`, `leave-eligibility` |
 
-Detailed per-module feature docs: [docs/README.md](docs/README.md).
+Detailed per-module feature docs: [README.md](README.md).
 
 Reports render with PrimeReact tables and export through `utils/helpers/export-*.ts` (xlsx/CSV) and `print-*.ts` (print HTML / jsPDF).
 

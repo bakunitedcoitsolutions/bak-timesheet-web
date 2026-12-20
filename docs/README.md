@@ -1,6 +1,6 @@
 # BAK Timesheet: Module Documentation
 
-Feature-level documentation for each module of the app. For agent working rules see [../AGENTS.md](../AGENTS.md). For system design see [../ARCHITECTURE.md](../ARCHITECTURE.md).
+Feature-level documentation for each module of the app. For agent working rules see [../AGENTS.md](../AGENTS.md). For system design see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 | Module | Route(s) | Doc |
 |---|---|---|

@@ -39,7 +39,7 @@ case "$TARGET" in
     LOCAL_REDIS_PORT=6380
     ;;
   *)
-    echo "Usage: ./connect-vps.sh [prod|dev]"
+    echo "Usage: ./scripts/connect-vps.sh [prod|dev]"
     exit 1
     ;;
 esac

@@ -8,13 +8,13 @@
 # Restart `npm run dev` after switching: NEXT_PUBLIC_* values are read at start-up.
 
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 TARGET="${1:-}"
 case "$TARGET" in
   dev | prod) ;;
   *)
-    echo "Usage: ./use-env.sh dev|prod"
+    echo "Usage: ./scripts/use-env.sh dev|prod"
     exit 1
     ;;
 esac

@@ -4,7 +4,7 @@ Project context for Claude Code. The shared agent guide below is the source of t
 
 @AGENTS.md
 
-For system design, the data model and payroll formulas, read [ARCHITECTURE.md](ARCHITECTURE.md) before you touch payroll, reports, auth or the schema.
+For system design, the data model and payroll formulas, read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you touch payroll, reports, auth or the schema.
 
 ## Claude-specific notes
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Operating guide for AI coding agents (Claude Code, Gemini/Antigravity, Codex, Cursor, …) working in this repository. Read this first. For the system design and data flow, see [ARCHITECTURE.md](ARCHITECTURE.md). For detailed per-module features and rules, see [docs/README.md](docs/README.md). Read the relevant module doc before you change a module, and update it when you change that module's behaviour.
+Operating guide for AI coding agents (Claude Code, Gemini/Antigravity, Codex, Cursor, …) working in this repository. Read this first. For the system design and data flow, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). For detailed per-module features and rules, see [docs/README.md](docs/README.md). Read the relevant module doc before you change a module, and update it when you change that module's behaviour.
 
 ## What this project is
 
@@ -51,11 +51,11 @@ There is **no automated test suite**. Verify a change with `npm run build`, `npm
 
 ## ⚠️ Hard rules: production safety
 
-1. **Prefer the DEV database for local work.** `.env.dev` and `.env.prod` (git-ignored) hold the two configurations; `npm run env:dev|env:prod` copies one to `.env`. DEV is reached through `npm run connect:dev` on ports 5433/6380 (Coolify `dev-supabase-bak-timesheet` and Redis `jooc6we7uvz3uhph80e5fysl`), so a DEV config can't reach production. Refresh DEV with `npm run db:sync-dev`. Check which one is active (`NEXT_PUBLIC_APP_ENV` in `.env`) before any write. `npm run connect` tunnels to the **production** Postgres and Redis (Coolify containers `supabase-db-rs2kv928lff8zouacnsxpttk` and `pghbgmtj7e7vfr1dxf0tg4mp`; their IPs are looked up at connect time) and requires typing `PRODUCTION`. Never run it yourself. Whenever the user's local app is connected, every local DB read and write hits **live payroll data**.
+1. **Prefer the DEV database for local work.** `.env.dev` and `.env.prod` (git-ignored) hold the two configurations; `npm run env:dev|env:prod` copies one to `.env`. DEV is reached through `npm run connect:dev` on ports 5433/6380 (Coolify `dev-supabase-bak-timesheet` and Redis `jooc6we7uvz3uhph80e5fysl`), so a DEV config can't reach production. Refresh DEV with `npm run db:sync-dev`. Check which one is active (`NEXT_PUBLIC_APP_ENV` in `.env`) before any write. `npm run connect` tunnels to the **production** Postgres and Redis (Coolify containers `supabase-db-rs2kv928lff8zouacnsxpttk` and `pghbgmtj7e7vfr1dxf0tg4mp`; their IPs are looked up at connect time) and requires typing `SA`. Never run it yourself. Whenever the user's local app is connected, every local DB read and write hits **live payroll data**.
 2. **Never run** `db:push`, `db:migrate`, `db:seed`, `prisma migrate reset`, raw SQL writes or bulk scripts without the user's explicit, in-the-moment approval and a confirmation of which database is connected.
 3. **Debug and maintenance endpoints are development-only.** Any route under `src/app/api/debug/` must begin with `if (process.env.NODE_ENV === "production") return new Response("Not Found", { status: 404 });` and must also require an Admin session. `/api/*` is not covered by `proxy.ts`, so a route without these checks is public.
 4. **Schema changes** go through a new Prisma migration in `prisma/migrations/` (`npm run db:migrate -- --name <snake_case_description>`). Never edit an applied migration.
-5. Never commit secrets. `.env*` is git-ignored. Do not copy credentials, hostnames or IPs from `.env`, `backup.sh` or `connect-vps.sh` into code or docs.
+5. Never commit secrets. `.env*` is git-ignored. Do not copy credentials, hostnames or IPs from `.env`, `scripts/backup.sh` or `scripts/connect-vps.sh` into code or docs.
 6. Do not change payroll calculation logic, payroll status IDs or allowance rules casually. These are money calculations that users reconcile against reports. Confirm the business rule with the user first.
 
 ## Repository map
@@ -162,7 +162,7 @@ Known special case: user **id 24** gets admin-like access to employee bulk updat
 
 ## Domain rules agents must respect
 
-Summarized here; full detail is in [ARCHITECTURE.md § Payroll engine](ARCHITECTURE.md#payroll-engine).
+Summarized here; full detail is in [docs/ARCHITECTURE.md § Payroll engine](docs/ARCHITECTURE.md#5-payroll-engine).
 
 - **Employee status `1` = Active.** Payroll and global data only include active employees.
 - **Payroll status ids:** `1` Pending, `2` Done (detail rows after posting), `3` Posted, `4` Revision. Only one payroll can be in status 1 or 4 at a time, and each month/year can be run only once.
@@ -190,7 +190,7 @@ Summarized here; full detail is in [ARCHITECTURE.md § Payroll engine](ARCHITECT
 
 - Keep changes focused. Match the patterns above instead of introducing new libraries or abstractions.
 - When you touch money math, list the formulas you changed and give an example calculation in your summary.
-- Update this file or ARCHITECTURE.md when you change a convention, a role, a status id or a business rule.
+- Update this file or docs/ARCHITECTURE.md when you change a convention, a role, a status id or a business rule.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
