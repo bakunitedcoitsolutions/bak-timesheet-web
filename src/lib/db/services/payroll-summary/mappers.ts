@@ -46,9 +46,6 @@ export interface PayrollDetailEntry {
   projectHours: number;
   baseSalary: number;
   payrollSectionId: number | null;
-  /** When the saved payroll row was created / last recalculated (ISO). Absent for live, unsaved calculations. */
-  createdAt?: string | null;
-  updatedAt?: string | null;
 }
 
 import { PayrollDetailWithRelations } from "./payroll-summary.dto";
@@ -113,7 +110,5 @@ export const mapPayrollDetailToEntry = (
       (d.overtimeAllowance || 0) -
       (d.tripAllowance || 0),
     payrollSectionId: d?.employee?.payrollSectionId || null,
-    createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : null,
-    updatedAt: d.updatedAt ? new Date(d.updatedAt).toISOString() : null,
   };
 };

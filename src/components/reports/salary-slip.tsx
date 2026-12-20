@@ -2,11 +2,8 @@
 import { formatNum, isTruckHouseSection } from "@/utils/helpers";
 import { PayrollDetailEntry } from "@/lib/db/services/payroll-summary/mappers";
 import { classNames } from "primereact/utils";
+import { useMemo } from "react";
 import dayjs from "@/lib/dayjs";
-
-/** Riyadh time, e.g. "20-Dec-2026 02:15 PM" */
-const formatSlipDateTime = (iso?: string | null) =>
-  iso ? dayjs(iso).tz().format("DD-MMM-YYYY hh:mm A") : null;
 
 interface SalarySlipProps {
   entry: PayrollDetailEntry;
@@ -18,7 +15,12 @@ export const SalarySlip = ({
   monthYear = "December 2025",
 }: SalarySlipProps) => {
   const isForTruckHouse = isTruckHouseSection(entry?.payrollSectionId);
-  const generatedOn = formatSlipDateTime(entry.createdAt);
+  // Current date and time (Riyadh) when the slip is generated, e.g. "20-Dec-2026 02:15 PM"
+  const generatedOn = useMemo(
+    () => dayjs().tz().format("DD-MMM-YYYY hh:mm A"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [entry]
+  );
   return (
     <div
       className="w-full bg-white border border-gray-300 p-3 mb-0 text-[10px] relative mx-auto"
@@ -36,11 +38,9 @@ export const SalarySlip = ({
             >
               Salary Slip
             </h1>
-            {generatedOn && (
-              <span className="self-end mb-2 text-[9px] text-gray-400">
-                Generated on {generatedOn}
-              </span>
-            )}
+            <span className="self-end mb-2 text-[9px] text-gray-400">
+              Generated on {generatedOn}
+            </span>
           </div>
 
           {/* Employee Info Grid */}
