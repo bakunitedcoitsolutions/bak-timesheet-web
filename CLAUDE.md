@@ -8,7 +8,7 @@ For system design, the data model and payroll formulas, read [ARCHITECTURE.md](A
 
 ## Claude-specific notes
 
-- **Database safety first:** never run Prisma migrate/push/seed or DB-writing scripts without explicit approval, and never run `npm run connect`. It is the only tunnel and it points at production. Any debug API route must 404 in production and require an Admin session.
+- **Database safety first:** never run Prisma migrate/push/seed or DB-writing scripts without explicit approval, and never run `npm run connect` or `npm run env:prod` (production). Prefer DEV (`npm run env:dev`, `npm run connect:dev`) and check `NEXT_PUBLIC_APP_ENV` in `.env` before any write. Any debug API route must 404 in production and require an Admin session.
 - Verify with `npm run build` and `npm run lint`. There are no tests. Don't start `npm run dev` unless asked; the user usually has it running.
 - Prefer editing the existing service module (`src/lib/db/services/<entity>/`) over new files. Follow `project/` as the template.
 - When a change affects money (payroll, allowances, loans, challans, site-wise), show the before and after formula in your reply.

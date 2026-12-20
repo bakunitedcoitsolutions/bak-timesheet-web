@@ -1,10 +1,14 @@
 #!/bin/bash
-# SSH tunnel to the PRODUCTION Postgres (5432) and Redis (6379) containers on the VPS.
+# SSH tunnel to the Postgres and Redis containers on the VPS.
 #
-#   npm run connect   -> asks you to type "PRODUCTION", then opens the tunnel
+#   npm run connect       -> PRODUCTION on localhost:5432 / 6379 (asks you to type "SA")
+#   npm run connect:dev   -> DEV        on localhost:5433 / 6380 (no confirmation)
 #
-# ⚠️ While this tunnel is open, anything you run locally (npm run dev, prisma studio,
-#    migrations, seeds, scripts) reads and WRITES live payroll data.
+# DEV uses different local ports on purpose: .env.dev points at 5433/6380, .env.prod at
+# 5432/6379, so a local app configured for DEV can never reach production by accident.
+#
+# ⚠️ While the PRODUCTION tunnel is open, anything you run locally with .env.prod active
+#    (npm run dev, prisma studio, migrations, seeds, scripts) reads and WRITES live payroll data.
 #
 # Containers are referenced by their Coolify container NAME, which stays the same across
 # restarts and redeploys. The current IP is looked up over SSH each time, because Docker
@@ -18,23 +22,46 @@ set -euo pipefail
 VPS_HOST="root@45.88.189.43"
 DOCKER_NETWORK="coolify"
 
-# Coolify project "baktimesheet" (production)
-DB_CONTAINER="supabase-db-rs2kv928lff8zouacnsxpttk"   # supabase-bak-timesheet
-REDIS_CONTAINER="pghbgmtj7e7vfr1dxf0tg4mp"            # redis-bak-timesheet (used by bak-timesheet-web)
+TARGET="${1:-prod}"
+case "$TARGET" in
+  prod)
+    # Coolify project "baktimesheet": the live app
+    DB_CONTAINER="supabase-db-rs2kv928lff8zouacnsxpttk"   # supabase-bak-timesheet
+    REDIS_CONTAINER="pghbgmtj7e7vfr1dxf0tg4mp"            # redis used by bak-timesheet-web
+    LOCAL_DB_PORT=5432
+    LOCAL_REDIS_PORT=6379
+    ;;
+  dev)
+    # Coolify project "baktimesheet": dev copies (refresh data with npm run db:sync-dev)
+    DB_CONTAINER="supabase-db-g124uag73ag8jf2ngcyc86bs"   # dev-supabase-bak-timesheet
+    REDIS_CONTAINER="jooc6we7uvz3uhph80e5fysl"            # spare redis, not used by any deployed app
+    LOCAL_DB_PORT=5433
+    LOCAL_REDIS_PORT=6380
+    ;;
+  *)
+    echo "Usage: ./connect-vps.sh [prod|dev]"
+    exit 1
+    ;;
+esac
 
 # Look up the current IP of a container on the coolify network.
 resolve_ip() {
-  ssh -o ConnectTimeout=15 "$VPS_HOST" \
+  ssh -n -o ConnectTimeout=15 "$VPS_HOST" \
     "docker inspect -f '{{with index .NetworkSettings.Networks \"$DOCKER_NETWORK\"}}{{.IPAddress}}{{end}}' '$1' 2>/dev/null" || true
 }
 
-echo "🔴 WARNING: you are about to tunnel to the PRODUCTION database and Redis."
-echo "   Anything you run locally (npm run dev, prisma studio, migrations, seeds, scripts)"
-echo "   will read and WRITE live payroll data."
-read -r -p "   Type SA to continue: " CONFIRM
-if [ "$CONFIRM" != "SA" ]; then
-  echo "Aborted."
-  exit 1
+if [ "$TARGET" = "prod" ]; then
+  echo "🔴 WARNING: you are about to tunnel to the PRODUCTION database and Redis."
+  echo "   Anything you run locally (npm run dev, prisma studio, migrations, seeds, scripts)"
+  echo "   will read and WRITE live payroll data."
+  read -r -p "   Type SA to continue: " CONFIRM
+  if [ "$CONFIRM" != "SA" ]; then
+    echo "Aborted."
+    exit 1
+  fi
+  ICON="🔴"; LABEL="PRODUCTION"
+else
+  ICON="🟢"; LABEL="DEV"
 fi
 
 echo "🔎 Looking up current container IPs on the VPS..."
@@ -50,7 +77,7 @@ if [ -z "$REDIS_IP" ]; then
   exit 1
 fi
 
-echo "🔴 Postgres $DB_CONTAINER ($DB_IP:5432) -> localhost:5432"
-echo "🔴 Redis    $REDIS_CONTAINER ($REDIS_IP:6379) -> localhost:6379"
+echo "$ICON $LABEL Postgres $DB_CONTAINER ($DB_IP:5432) -> localhost:$LOCAL_DB_PORT"
+echo "$ICON $LABEL Redis    $REDIS_CONTAINER ($REDIS_IP:6379) -> localhost:$LOCAL_REDIS_PORT"
 exec ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
-  -L "6379:${REDIS_IP}:6379" -L "5432:${DB_IP}:5432" "$VPS_HOST"
+  -L "${LOCAL_REDIS_PORT}:${REDIS_IP}:6379" -L "${LOCAL_DB_PORT}:${DB_IP}:5432" "$VPS_HOST"

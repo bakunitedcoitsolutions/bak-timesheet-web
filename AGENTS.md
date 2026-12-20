@@ -34,7 +34,11 @@ npm run build        # next build (the only full type check; run it before you c
 npm run lint         # eslint
 npm run lint:fix
 npm run format       # prettier --write .
-npm run connect      # SSH tunnel to the PRODUCTION Postgres (5432) and Redis (6379). Asks you to type PRODUCTION. Agents: never run this.
+npm run connect      # SSH tunnel to the PRODUCTION Postgres/Redis on localhost:5432/6379. Asks you to type SA. Agents: never run this.
+npm run connect:dev  # SSH tunnel to the DEV Postgres/Redis on localhost:5433/6380.
+npm run env:dev      # .env = .env.dev  (local app uses DEV; restart npm run dev)
+npm run env:prod     # .env = .env.prod (local app uses PRODUCTION; asks you to type SA)
+npm run db:sync-dev  # Replace the DEV database's app data (public schema) with a copy of PRODUCTION, on the VPS. Reads prod only; asks you to type DEV. Agents: only with the user's approval.
 
 npm run db:generate  # prisma generate (also runs on postinstall)
 npm run db:migrate   # prisma migrate dev
@@ -47,7 +51,7 @@ There is **no automated test suite**. Verify a change with `npm run build`, `npm
 
 ## ⚠️ Hard rules: production safety
 
-1. **There is only a production database.** `npm run connect` tunnels to the **production** Postgres and Redis (Coolify containers `supabase-db-rs2kv928lff8zouacnsxpttk` and `pghbgmtj7e7vfr1dxf0tg4mp`; their IPs are looked up at connect time) and requires typing `PRODUCTION`. Never run it yourself. Whenever the user's local app is connected, every local DB read and write hits **live payroll data**.
+1. **Prefer the DEV database for local work.** `.env.dev` and `.env.prod` (git-ignored) hold the two configurations; `npm run env:dev|env:prod` copies one to `.env`. DEV is reached through `npm run connect:dev` on ports 5433/6380 (Coolify `dev-supabase-bak-timesheet` and Redis `jooc6we7uvz3uhph80e5fysl`), so a DEV config can't reach production. Refresh DEV with `npm run db:sync-dev`. Check which one is active (`NEXT_PUBLIC_APP_ENV` in `.env`) before any write. `npm run connect` tunnels to the **production** Postgres and Redis (Coolify containers `supabase-db-rs2kv928lff8zouacnsxpttk` and `pghbgmtj7e7vfr1dxf0tg4mp`; their IPs are looked up at connect time) and requires typing `PRODUCTION`. Never run it yourself. Whenever the user's local app is connected, every local DB read and write hits **live payroll data**.
 2. **Never run** `db:push`, `db:migrate`, `db:seed`, `prisma migrate reset`, raw SQL writes or bulk scripts without the user's explicit, in-the-moment approval and a confirmation of which database is connected.
 3. **Debug and maintenance endpoints are development-only.** Any route under `src/app/api/debug/` must begin with `if (process.env.NODE_ENV === "production") return new Response("Not Found", { status: 404 });` and must also require an Admin session. `/api/*` is not covered by `proxy.ts`, so a route without these checks is public.
 4. **Schema changes** go through a new Prisma migration in `prisma/migrations/` (`npm run db:migrate -- --name <snake_case_description>`). Never edit an applied migration.
