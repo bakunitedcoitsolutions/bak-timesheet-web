@@ -18,6 +18,7 @@ import {
   useFormContext,
 } from "react-hook-form";
 import { classNames } from "primereact/utils";
+import NumberInput from "./number-input";
 import { ZodObject, ZodRawShape } from "zod";
 
 type FormOptionsContextType = {
@@ -148,11 +149,28 @@ export function FormItem<T extends FieldValues>({
               <div className="flex flex-col gap-1 w-full">
                 {cloneElement(children, {
                   onChange: (e: ChangeEvent<HTMLInputElement>) => {
-                    const newValue = normalizer.out(
-                      // @ts-ignore
-                      e.target?.[valueName] ?? e?.[valueName] ?? e
-                    );
-                    onChange(newValue);
+                    // Take the value from the event even when it is null/empty.
+                    // (A `??` chain used to fall back to the whole event object for
+                    // null values, which stored an object in the form: NaN on screen,
+                    // "expected number, received object", and an update loop.)
+                    const evt = e as unknown as Record<string, any> | null;
+                    let raw: unknown = e;
+                    if (evt && typeof evt === "object") {
+                      if (
+                        evt.target &&
+                        typeof evt.target === "object" &&
+                        valueName in evt.target
+                      ) {
+                        raw = evt.target[valueName];
+                      } else if (valueName in evt) {
+                        raw = evt[valueName];
+                      }
+                    }
+                    // An emptied number field means "not set" (optional schemas).
+                    if (raw === null && children.type === NumberInput) {
+                      raw = undefined;
+                    }
+                    onChange(normalizer.out(raw));
                   },
                   [valueName]: normalizedValue,
                   id: name,

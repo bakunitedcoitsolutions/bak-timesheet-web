@@ -29,7 +29,15 @@ export default function NumberInput({
   const finalClassName =
     `${smallClass} ${className} ${error ? "p-invalid" : ""}`.trim();
 
-  const inputElement = <InputNumber className={finalClassName} {...rest} />;
+  // PrimeReact treats `undefined` as a value and reports it back through onChange
+  // whenever `value` changes, which loops inside form wrappers. Empty is `null`.
+  const inputElement = (
+    <InputNumber
+      className={finalClassName}
+      {...rest}
+      value={rest.value ?? null}
+    />
+  );
 
   const inputWithIcon =
     iconPosition === "left" && icon ? (

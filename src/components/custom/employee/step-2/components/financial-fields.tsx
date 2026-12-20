@@ -78,6 +78,9 @@ const FinancialFields: React.FC<FinancialFieldsProps> = ({
           label="Hourly Rate"
           className="w-full"
           useGrouping={false}
+          mode="decimal"
+          minFractionDigits={0}
+          maxFractionDigits={2}
           placeholder="Enter hourly rate"
         />
       </FormItem>
