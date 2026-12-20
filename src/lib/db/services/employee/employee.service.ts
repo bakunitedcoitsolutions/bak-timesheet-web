@@ -145,6 +145,7 @@ export const createEmployeeStep1 = async (data: CreateEmployeeStep1Data) => {
           dob: normalizeDate(data.dob),
           phone: data.phone ?? null,
           hourlyRate: 0,
+          statusId: 1, // New employees start as Active (payroll and timesheets include status 1 only)
           ...(userId && { createdBy: userId }),
         },
         select: employeeSelect,

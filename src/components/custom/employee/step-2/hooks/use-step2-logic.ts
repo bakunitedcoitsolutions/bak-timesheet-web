@@ -109,7 +109,9 @@ export const useStep2Logic = ({ employeeId }: UseStep2LogicProps) => {
         gender: foundEmployee.gender || undefined,
         countryId: foundEmployee.countryId || undefined,
         cityId: foundEmployee.cityId || undefined,
-        statusId: foundEmployee.statusId || undefined,
+        // Default to Active (1) so the saved value matches what the dropdown shows;
+        // `undefined` here displayed "Active" but saved nothing.
+        statusId: foundEmployee.statusId ?? 1,
         branchId: foundEmployee?.branchId || undefined,
         subBranchId: foundEmployee?.subBranchId ?? null,
         designationId: foundEmployee.designationId ?? 0,
